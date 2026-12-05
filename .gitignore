@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec
+selftest.log
+release-notes.md
+deno.exe
+deno.zip
