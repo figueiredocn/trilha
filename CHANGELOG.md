@@ -1,5 +1,9 @@
 # Novidades do Trilha
 
+## 0.2.1
+
+- Correção: "Verificar atualizações" dava erro "403 rate limit exceeded" em algumas internets. A verificação agora não usa mais a API limitada do GitHub.
+
 ## 0.2.0
 
 - Instalador para Windows: escolha da pasta, atalhos na área de trabalho e no menu Iniciar, opção de iniciar com o Windows e desinstalador.

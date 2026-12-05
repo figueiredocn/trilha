@@ -4,7 +4,6 @@ Cada versão publicada no GitHub tem um instalador "Trilha-X.Y.Z-Setup.exe".
 O app consulta a última release, compara com a versão atual e, se o usuário aceitar,
 baixa o instalador e o executa em modo silencioso (ele fecha e reabre o Trilha sozinho).
 """
-import json
 import os
 import re
 import subprocess
@@ -16,7 +15,6 @@ import urllib.request
 from . import __version__
 
 REPO = "figueiredocn/trilha"
-API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 UA = f"Trilha/{__version__} (+https://github.com/{REPO})"
 
@@ -30,29 +28,50 @@ def is_newer(remote, local=__version__):
     return parse_version(remote) > parse_version(local)
 
 
-def check():
-    """Retorna dict com a nova versão, ou None se já estiver atualizado. Bloqueante."""
-    req = urllib.request.Request(API_LATEST, headers={
-        "User-Agent": UA, "Accept": "application/vnd.github+json"})
+def _get(url, method="GET", timeout=15):
+    req = urllib.request.Request(url, method=method, headers={"User-Agent": UA})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _latest_tag():
+    """Descobre a última versão pelo redirecionamento de /releases/latest
+    (página pública: não usa a API do GitHub, que limita 60 consultas/hora por IP)."""
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            data = json.load(r)
+        with _get(f"{RELEASES_PAGE}/latest", method="HEAD") as r:
+            final = r.geturl()
     except urllib.error.HTTPError as e:
-        if e.code == 404:      # ainda não há nenhuma versão publicada
+        if e.code == 404:
             return None
         raise
-    tag = data.get("tag_name", "")
-    if not is_newer(tag):
+    m = re.search(r"/releases/tag/([^/?#]+)", final)
+    return m.group(1) if m else None
+
+
+def _notes(tag, version):
+    """Novidades da versão, lidas do CHANGELOG.md daquela tag."""
+    try:
+        with _get(f"https://raw.githubusercontent.com/{REPO}/{tag}/CHANGELOG.md", timeout=10) as r:
+            text = r.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    m = re.search(rf"^## \[?{re.escape(version)}\]?.*?\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    return m.group(1).strip() if m else ""
+
+
+def check():
+    """Retorna dict com a nova versão, ou None se já estiver atualizado. Bloqueante."""
+    tag = _latest_tag()
+    if not tag or not is_newer(tag):
         return None
-    asset = next((a for a in data.get("assets", [])
-                  if a.get("name", "").lower().endswith("-setup.exe")), None)
+    version = tag.lstrip("vV")
+    name = f"Trilha-{version}-Setup.exe"
     return {
-        "version": tag.lstrip("vV"),
-        "notes": (data.get("body") or "").strip(),
-        "page": data.get("html_url") or RELEASES_PAGE,
-        "url": asset["browser_download_url"] if asset else None,
-        "size": asset.get("size", 0) if asset else 0,
-        "name": asset["name"] if asset else None,
+        "version": version,
+        "notes": _notes(tag, version),
+        "page": f"{RELEASES_PAGE}/tag/{tag}",
+        "url": f"https://github.com/{REPO}/releases/download/{tag}/{name}",
+        "size": 0,
+        "name": name,
     }
 
 

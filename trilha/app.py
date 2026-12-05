@@ -621,7 +621,10 @@ class Controller(QObject):
         def fail(err):
             self._reset_update_action()
             if manual:
-                QMessageBox.warning(self.win, "Trilha", f"Não consegui verificar atualizações.\n{err}")
+                QMessageBox.warning(self.win, "Trilha",
+                                    "Não consegui verificar atualizações agora.\n"
+                                    "Confira sua internet e tente de novo mais tarde.\n\n"
+                                    f"Detalhe: {err}")
 
         self.tasks.run(updater.check, ok=done, fail=fail)
 
