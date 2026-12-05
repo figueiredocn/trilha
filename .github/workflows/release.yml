@@ -1,11 +1,17 @@
 name: Build e Release
 
-# Publica uma versão nova quando uma tag "vX.Y.Z" é enviada.
-# Também pode ser rodado à mão (aba Actions) para testar o build sem publicar.
+# A cada push no main: compila, testa e, se a versão de trilha/__init__.py ainda não
+# tiver release, publica a release vX.Y.Z (o próprio GitHub cria a tag).
+# Para lançar versão nova: mude a versão + CHANGELOG e dê push. Nada mais.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -25,11 +31,14 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path trilha/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-          if ($env:GITHUB_REF_TYPE -eq "tag" -and "v$v" -ne $env:GITHUB_REF_NAME) {
-            throw "A tag $env:GITHUB_REF_NAME não bate com a versão $v em trilha/__init__.py"
-          }
           "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "Versão: $v"
+          gh release view "v$v" --repo $env:GITHUB_REPOSITORY *> $null
+          $publish = if ($LASTEXITCODE -eq 0) { "false" } else { "true" }
+          "PUBLISH=$publish" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Versão: $v  | publicar release nova: $publish"
+          exit 0
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Instalar dependências
         run: |
@@ -84,7 +93,7 @@ jobs:
             selftest.log
 
       - name: Extrair notas da versão do CHANGELOG
-        if: github.ref_type == 'tag'
+        if: env.PUBLISH == 'true'
         shell: pwsh
         run: |
           $text = Get-Content CHANGELOG.md -Raw
@@ -93,9 +102,11 @@ jobs:
           $notes | Out-File -FilePath release-notes.md -Encoding utf8
 
       - name: Publicar release no GitHub
-        if: github.ref_type == 'tag'
+        if: env.PUBLISH == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
           name: Trilha ${{ env.VERSION }}
           body_path: release-notes.md
           files: dist/Trilha-*-Setup.exe

@@ -67,13 +67,13 @@ dev\diagnostico.bat   abre com console mostrando erros
 
 1. Mude a versão em `trilha/__init__.py` (ex.: `0.2.1`).
 2. Escreva as novidades no topo do `CHANGELOG.md` (`## 0.2.1`).
-3. Faça commit e crie a tag:
+3. Faça commit e push no `main`:
    ```
    git commit -am "Versão 0.2.1"
-   git tag v0.2.1
-   git push && git push --tags
+   git push
    ```
-4. O GitHub Actions compila o `.exe`, roda o autoteste, gera o instalador e publica a release.
+4. O GitHub Actions compila o `.exe`, roda o autoteste, gera o instalador e publica a release `v0.2.1`
+   (a tag é criada sozinha; push sem mudar a versão só compila e testa).
    Os apps instalados recebem o aviso de atualização.
 
 ### Estrutura
