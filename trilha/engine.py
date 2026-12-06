@@ -2,6 +2,8 @@
 
 Fluxo: cache local -> stream direto -> (se falhar) baixa só o áudio e toca do cache.
 """
+import time
+
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
@@ -32,6 +34,8 @@ class Engine(QObject):
         self.player.mediaStatusChanged.connect(self._on_status)
         self.player.errorOccurred.connect(self._on_error)
         self.track = None
+        self._urls = {}            # id -> (endereço do stream, quando foi obtido)
+        self._busy = set()         # pré-carregamentos em andamento
         self.phase = "idle"   # idle | resolving | stream | downloading | local | failed
         self._req = 0
 
@@ -46,13 +50,59 @@ class Engine(QObject):
             self.phase = "local"
             self._set_source(QUrl.fromLocalFile(cached), req)
             return
+        url = self._fresh_url(track["id"])
+        if url:
+            # endereço já pré-carregado: começa na hora
+            self._on_resolved(url, req)
+            return
         self.phase = "resolving"
         self.loadingChanged.emit(True)
         self.tasks.run(
             yt.stream_url, track["id"],
-            ok=lambda url, r=req: self._on_resolved(url, r),
+            ok=lambda url, r=req, vid=track["id"]: (self._remember(vid, url), self._on_resolved(url, r)),
             fail=lambda e, r=req: self._download(r),
         )
+
+    # ---------- pré-carregamento (troca rápida de música) ----------
+    URL_TTL = 3 * 3600   # endereços do YouTube expiram em ~6 h; usamos 3 h por segurança
+
+    def _remember(self, vid, url):
+        self._urls[vid] = (url, time.time())
+        if len(self._urls) > 50:
+            oldest = min(self._urls, key=lambda k: self._urls[k][1])
+            self._urls.pop(oldest, None)
+
+    def _fresh_url(self, vid):
+        item = self._urls.get(vid)
+        if item and time.time() - item[1] < self.URL_TTL:
+            return item[0]
+        self._urls.pop(vid, None)
+        return None
+
+    def is_ready(self, vid):
+        return bool(yt.cached_file(vid) or self._fresh_url(vid))
+
+    def prefetch_url(self, track):
+        """Descobre antes o endereço do áudio da próxima música (leve)."""
+        vid = track["id"]
+        key = ("url", vid)
+        if key in self._busy or self.is_ready(vid):
+            return
+        self._busy.add(key)
+        self.tasks.run(yt.stream_url, vid,
+                       ok=lambda url: (self._busy.discard(key), self._remember(vid, url)),
+                       fail=lambda e: self._busy.discard(key))
+
+    def prefetch_audio(self, track):
+        """Baixa antes o áudio da próxima música para o cache (troca instantânea)."""
+        vid = track["id"]
+        key = ("audio", vid)
+        if key in self._busy or yt.cached_file(vid):
+            return
+        self._busy.add(key)
+        self.tasks.run(yt.download_audio, vid,
+                       ok=lambda path: self._busy.discard(key),
+                       fail=lambda e: self._busy.discard(key))
 
     def _on_resolved(self, url, req):
         if req != self._req:

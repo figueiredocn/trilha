@@ -33,7 +33,12 @@ class Controller(QObject):
         self.current_playlist = None
         self._muted_from = None
         self._radio_loading = False
+        self._radio_asked_for = None     # rádio antecipado: 1 busca por música
         self._art_cache = {}
+        self._prepare_timer = QTimer(self)
+        self._prepare_timer.setSingleShot(True)
+        self._prepare_timer.setInterval(4000)   # espera 4 s: não pesa no início da música nem ao pular rápido
+        self._prepare_timer.timeout.connect(self._prepare_next)
 
         app.setStyleSheet(stylesheet(s.get("opacity", 0.6)))
         self.win = PlayerWindow(self)
@@ -43,6 +48,7 @@ class Controller(QObject):
         # motor -> interface
         e = self.engine
         e.positionChanged.connect(self.win.set_position)
+        e.positionChanged.connect(self._check_audio_prefetch)
         e.durationChanged.connect(self._on_duration)
         e.playingChanged.connect(self._on_playing)
         e.loadingChanged.connect(self._on_loading)
@@ -171,6 +177,85 @@ class Controller(QObject):
         self.store.save()
         self.refresh_lists()
 
+    # ------------------------------------------------------------ troca rápida (pré-carregamento)
+    AUDIO_PREFETCH_MAX = 15 * 60     # só pré-baixa músicas de até 15 min
+    AUDIO_PREFETCH_LEAD = 45_000     # começa a baixar quando faltam 45 s
+
+    def next_track(self):
+        q, i = self.store.queue, self.store.data["queue_index"]
+        return q[i + 1] if 0 <= i + 1 < len(q) else None
+
+    def _prepare_next(self):
+        s = self.store.settings
+        cur = self.current_track()
+        if not cur:
+            return
+        nxt = self.next_track()
+        if nxt is None:
+            # fim da fila: no modo rádio, busca as parecidas antes da música acabar
+            if (s.get("radio", True) and s.get("radio_early", True)
+                    and self._radio_asked_for != cur["id"]):
+                self._radio_asked_for = cur["id"]
+                self._extend_with_radio(play=False)
+            return
+        if s.get("preload_url", True):
+            self.engine.prefetch_url(nxt)
+
+    def _check_audio_prefetch(self, pos):
+        if not self.store.settings.get("preload_audio", True):
+            return
+        dur = self.engine.player.duration()
+        if dur <= 0 or dur - pos > self.AUDIO_PREFETCH_LEAD:
+            return
+        nxt = self.next_track()
+        if nxt and nxt.get("duration") and nxt["duration"] <= self.AUDIO_PREFETCH_MAX:
+            self.engine.prefetch_audio(nxt)
+
+    PERF_HELP = {
+        "preload_url": (
+            "Pré-carregar a próxima música",
+            "Ligado: enquanto uma música toca, o Trilha já prepara a próxima. "
+            "A troca entre músicas cai para menos de 1 segundo e quase não usa internet.",
+            "Desligado: cada música só começa a carregar quando a anterior termina. "
+            "Pode haver alguns segundos de silêncio entre elas. "
+            "Use só se a sua internet for muito instável."),
+        "preload_audio": (
+            "Baixar antes a próxima música",
+            "Ligado: nos últimos 45 segundos de cada música, a próxima é baixada (3 a 10 MB) "
+            "e toca na hora, mesmo se a internet oscilar. Vale para músicas de até 15 minutos. "
+            "O cache usa no máximo 400 MB no disco.",
+            "Desligado: economiza internet e espaço em disco. "
+            "Se \"Pré-carregar a próxima música\" estiver ligado, a troca continua rápida."),
+        "radio_early": (
+            "Rádio sem pausa",
+            "Ligado: no modo rádio, as músicas parecidas são buscadas enquanto a última "
+            "música da fila ainda toca. Não há espera quando a fila acaba.",
+            "Desligado: as músicas parecidas só são buscadas quando a fila acaba "
+            "(alguns segundos de espera). Usa um pouco menos de internet."),
+    }
+
+    def _explain_perf(self):
+        QMessageBox.information(
+            self.win, "Troca rápida de música",
+            "Estas opções diminuem a espera entre uma música e outra, na fila, nas playlists "
+            "e no modo rádio. Já vêm ligadas.\n\n"
+            "Se o seu PC ou a sua internet forem mais fracos, desligue \"Baixar antes a próxima\" "
+            "primeiro (é a que mais usa internet). As outras duas são leves.")
+
+    def set_perf(self, key, on):
+        self.store.settings[key] = bool(on)
+        self.store.save()
+        title, txt_on, txt_off = self.PERF_HELP[key]
+        box = QMessageBox(self.win)
+        box.setWindowTitle("Trilha")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(f"{title}: {'ATIVADO' if on else 'DESATIVADO'}")
+        box.setInformativeText(txt_on if on else txt_off)
+        self.win.activateWindow()
+        box.exec()
+        if on:
+            self._prepare_timer.start()
+
     def _extend_with_radio(self, play=False):
         if self._radio_loading:
             return
@@ -178,14 +263,16 @@ class Controller(QObject):
         if not cur:
             return
         self._radio_loading = True
-        self.win.set_status("Modo rádio: buscando músicas parecidas…")
+        if play:
+            self.win.set_status("Modo rádio: buscando músicas parecidas…")
 
         def ok(tracks):
             self._radio_loading = False
             seen = {t["id"] for t in self.store.queue[-50:]}
             new = [t for t in tracks if t["id"] not in seen][:20]
             if not new:
-                self.win.set_track(self.current_track())
+                if play:
+                    self.win.set_track(self.current_track())
                 return
             start = len(self.store.queue)
             self.store.queue.extend(new)
@@ -197,8 +284,9 @@ class Controller(QObject):
 
         def fail(err):
             self._radio_loading = False
-            self.win.set_track(self.current_track())
-            self.notify("Modo rádio", f"Não consegui buscar músicas parecidas: {err}")
+            if play:
+                self.win.set_track(self.current_track())
+                self.notify("Modo rádio", f"Não consegui buscar músicas parecidas: {err}")
 
         self.tasks.run(yt.radio, cur["id"], ok=ok, fail=fail)
 
@@ -410,6 +498,7 @@ class Controller(QObject):
             p.pl_combo.setCurrentText(self.current_playlist)
         p.pl_combo.blockSignals(False)
         p.playlist.set_tracks(self.store.playlists.get(self.current_playlist, []))
+        self._prepare_timer.start()   # a fila pode ter mudado: prepara a próxima de novo
 
     def toggle_panel(self, force=None):
         self.win.toggle_panel(force)
@@ -585,6 +674,17 @@ class Controller(QObject):
             a.triggered.connect(lambda _=False, v=val: self.set_opacity(v))
             grp.addAction(a)
             op.addAction(a)
+        perf = m.addMenu("Troca rápida de música")
+        for key, label in (("preload_url", "Pré-carregar a próxima música"),
+                           ("preload_audio", "Baixar antes a próxima (até 15 min)"),
+                           ("radio_early", "Rádio sem pausa")):
+            a = perf.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(s.get(key, True))
+            a.setToolTip(self.PERF_HELP[key][1])
+            a.toggled.connect(lambda on, k=key: self.set_perf(k, on))
+        perf.addSeparator()
+        perf.addAction("O que é isso?", self._explain_perf)
         act_toast = m.addAction("Aviso ao trocar de música")
         act_toast.setCheckable(True)
         act_toast.setChecked(s.get("toast", True))

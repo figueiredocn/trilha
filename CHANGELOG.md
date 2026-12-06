@@ -1,5 +1,12 @@
 # Novidades do Trilha
 
+## 0.3.0
+
+- Troca rápida de música: a próxima da fila, da playlist ou do rádio já fica preparada enquanto a atual toca. A espera entre músicas cai para menos de 1 segundo.
+- Músicas de até 15 minutos são baixadas antes nos últimos 45 segundos da anterior, para tocar na hora mesmo se a internet oscilar.
+- Rádio sem pausa: as músicas parecidas são buscadas antes da fila acabar.
+- Tudo vem ligado e pode ser desligado em ⋯ › Troca rápida de música (indicado para internet ou PC mais fracos). Cada opção explica o que muda ao ligar ou desligar.
+
 ## 0.2.2
 
 - Botão "⋯" no player abre o menu de configurações (o mesmo do ícone da bandeja).

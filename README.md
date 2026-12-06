@@ -38,6 +38,7 @@ Ele fica numa mini janela no canto, logo acima da barra de tarefas, e some quand
 | Fundo transparente | Botão direito no ícone da bandeja |
 
 **Modo rádio:** quando a fila acaba, ele continua com músicas parecidas.
+**Troca rápida:** a próxima música já fica preparada enquanto a atual toca. Internet ou PC fracos? Desligue em ⋯ › *Troca rápida de música*.
 **Jogos em tela cheia exclusiva** escondem janelas por cima. Use o modo *janela sem bordas*. As teclas de mídia funcionam nos dois modos.
 
 ## Atualizações

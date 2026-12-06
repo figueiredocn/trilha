@@ -21,6 +21,9 @@ DEFAULT = {
         "radio": True,
         "mode": "normal",        # normal | mini
         "toast": True,
+        "preload_url": True,     # troca rápida: pré-resolve o endereço da próxima
+        "preload_audio": True,   # troca rápida: pré-baixa a próxima (até 15 min)
+        "radio_early": True,     # rádio busca as parecidas antes da fila acabar
     },
     "queue": [],
     "queue_index": -1,
