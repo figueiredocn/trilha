@@ -1,5 +1,12 @@
 # Novidades do Trilha
 
+## 0.2.2
+
+- Botão "⋯" no player abre o menu de configurações (o mesmo do ícone da bandeja).
+- Botão "Fila e busca" em destaque no player (fica laranja enquanto o painel está aberto).
+- Correção: "Atualizar agora" dava "caminho de rede não encontrado". O instalador agora é aberto direto pelo Windows e baixado para %LOCALAPPDATA%\Trilha\updates.
+- Erros de atualização ficam registrados em %APPDATA%\Trilha\erro.log.
+
 ## 0.2.1
 
 - Correção: "Verificar atualizações" dava erro "403 rate limit exceeded" em algumas internets. A verificação agora não usa mais a API limitada do GitHub.

@@ -40,6 +40,10 @@ QPushButton#icon:hover {{ background: #222833; }}
 QPushButton#play {{ background: {ACCENT}; border: 0; border-radius: 22px; }}
 QPushButton#play:hover {{ background: #FF9D5C; }}
 QPushButton#playSmall {{ background: {ACCENT}; border: 0; border-radius: 18px; }}
+QPushButton#queueBtn {{ background: {ACCENT_SOFT}; color: {ACCENT_TEXT}; border: 1px solid #4A2E19;
+                      border-radius: 8px; padding: 0 10px; font-size: 12px; font-weight: 600; }}
+QPushButton#queueBtn:hover {{ background: #3A2615; }}
+QPushButton#queueBtn:checked {{ background: {ACCENT}; color: {BG}; border-color: {ACCENT}; }}
 QPushButton#tab {{ background: transparent; color: {MUTED}; border: 0; border-radius: 8px; padding: 6px 12px; }}
 QPushButton#tab:hover {{ color: {TEXT}; }}
 QPushButton#tab:checked {{ background: {ACCENT_SOFT}; color: {ACCENT_TEXT}; font-weight: 600; }}
@@ -447,11 +451,11 @@ class PlayerCard(QFrame):
         top.addLayout(info, 1)
         self.b_like = icon_button("heart", "Salvar em Curtidas (Ctrl+Alt+L)")
         self.b_like.clicked.connect(ctrl.like)
-        self.b_panel = icon_button("list", "Abrir fila e busca")
-        self.b_panel.clicked.connect(ctrl.toggle_panel)
+        self.b_menu = icon_button("more", "Menu e configurações")
+        self.b_menu.clicked.connect(lambda: ctrl.open_menu(self.b_menu))
         self.b_mini = icon_button("minus", "Modo mínimo")
         self.b_mini.clicked.connect(lambda: ctrl.set_mode("mini"))
-        for b in (self.b_like, self.b_panel, self.b_mini):
+        for b in (self.b_like, self.b_menu, self.b_mini):
             top.addWidget(b)
         lay.addLayout(top)
 
@@ -493,11 +497,16 @@ class PlayerCard(QFrame):
         for b in (self.b_prev, self.b_play, self.b_next):
             ctl.addWidget(b)
         ctl.addStretch(1)
-        chip = QLabel("Ctrl+Alt+Espaço")
-        chip.setObjectName("chip")
-        chip.setFixedHeight(22)
-        chip.setToolTip("Também funciona com as teclas de mídia do teclado")
-        ctl.addWidget(chip)
+        self.b_panel = QPushButton(" Fila e busca")
+        self.b_panel.setObjectName("queueBtn")
+        self.b_panel.setCheckable(True)
+        self.b_panel.setIcon(icons.icon("queue", ACCENT_TEXT, 16))
+        self.b_panel.setIconSize(QSize(16, 16))
+        self.b_panel.setFixedHeight(32)
+        self.b_panel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_panel.setToolTip("Abrir/fechar fila, busca e playlists")
+        self.b_panel.clicked.connect(lambda: ctrl.toggle_panel())
+        ctl.addWidget(self.b_panel)
         lay.addLayout(ctl)
 
 
@@ -573,6 +582,7 @@ class PlayerWindow(QWidget):
         if show and self.mode == "mini":
             self.set_mode("normal")
         self.panel.setVisible(show)
+        self.card.b_panel.setChecked(show)
         if show:
             self.activateWindow()
             self.panel.search.setFocus()

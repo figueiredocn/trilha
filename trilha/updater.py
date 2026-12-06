@@ -6,7 +6,6 @@ baixa o instalador e o executa em modo silencioso (ele fecha e reabre o Trilha s
 """
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -77,7 +76,9 @@ def check():
 
 def download(info, progress=None):
     """Baixa o instalador para a pasta temporária. Bloqueante. Retorna o caminho."""
-    dest = os.path.join(tempfile.gettempdir(), info["name"] or f"Trilha-{info['version']}-Setup.exe")
+    folder = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Trilha", "updates")
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, info["name"] or f"Trilha-{info['version']}-Setup.exe")
     req = urllib.request.Request(info["url"], headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=30) as r, open(dest + ".part", "wb") as f:
         total = int(r.headers.get("Content-Length") or info.get("size") or 0)
@@ -95,8 +96,18 @@ def download(info, progress=None):
 
 
 def run_installer(path):
-    """Executa o instalador em silêncio depois que o app fechar (o instalador reabre o Trilha)."""
+    """Abre o instalador em modo silencioso (ele espera o Trilha fechar e o reabre no fim).
+
+    Usa ShellExecute direto, sem cmd.exe: funciona com qualquer pasta atual e também
+    quando o Trilha foi instalado "para todos" (aí o Windows pede permissão).
+    """
     if sys.platform != "win32":
         raise RuntimeError("Atualização automática só no Windows")
-    cmd = f'ping -n 3 127.0.0.1 >nul & start "" "{path}" /SILENT /SP- /NOCANCEL /SUPPRESSMSGBOXES'
-    subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)  # CREATE_NO_WINDOW
+    import ctypes
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    params = "/SILENT /SP- /NOCANCEL /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS"
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "open", path, params, os.path.dirname(path), 1)
+    if rc <= 32:
+        raise OSError(f"ShellExecute falhou (código {rc}) ao abrir {path}")

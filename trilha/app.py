@@ -2,7 +2,7 @@
 import os
 import sys
 
-from PySide6.QtCore import QObject, QTimer, QUrl
+from PySide6.QtCore import QObject, QPoint, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkAccessManager, QNetworkRequest
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
@@ -414,6 +414,13 @@ class Controller(QObject):
     def toggle_panel(self, force=None):
         self.win.toggle_panel(force)
 
+    def open_menu(self, button):
+        """Mesmo menu da bandeja, aberto pelo botão "⋯" do player."""
+        self.win.activateWindow()
+        pos = button.mapToGlobal(button.rect().topLeft())
+        hint = self.tray_menu.sizeHint()
+        self.tray_menu.exec(pos - QPoint(hint.width() - button.width(), hint.height() + 4))
+
     def set_mode(self, mode):
         self.store.settings["mode"] = mode
         self.store.save()
@@ -643,6 +650,16 @@ class Controller(QObject):
         else:
             self.act_update.triggered.connect(lambda: self.check_updates(manual=True))
 
+    def _log_error(self, where, err):
+        import traceback
+        try:
+            with open(data_dir() / "erro.log", "a", encoding="utf-8") as f:
+                f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {where}: {err!r}\n")
+                if isinstance(err, BaseException):
+                    f.write("".join(traceback.format_exception(err)) + "\n")
+        except OSError:
+            pass
+
     def _message_clicked(self):
         if self.update_info:
             self.ask_update()
@@ -680,10 +697,14 @@ class Controller(QObject):
                 updater.run_installer(path)
                 self.quit()
             except Exception as e:  # noqa: BLE001
-                QMessageBox.warning(self.win, "Trilha", f"Não consegui iniciar o instalador:\n{e}")
+                self._log_error("iniciar instalador", e)
+                QMessageBox.warning(self.win, "Trilha",
+                                    f"Não consegui iniciar o instalador:\n{e}\n\n"
+                                    f"O instalador foi salvo em:\n{path}\nVocê pode abri-lo manualmente.")
                 self._reset_update_action()
 
         def fail(err):
+            self._log_error("baixar atualização", err)
             self._reset_update_action()
             QMessageBox.warning(self.win, "Trilha", f"Falha ao baixar a atualização:\n{err}")
 
